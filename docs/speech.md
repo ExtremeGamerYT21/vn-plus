@@ -58,6 +58,8 @@ The version 2.5.1 bridge reads all properties in the selected environment before
 
 The frontend uses a small bundled SillyTavern server plugin so API credentials remain in SillyTavern’s per-user secret store. It sends requests to Fish’s fixed HTTPS endpoint. No key is placed in VN settings, manifests, logs, voice prompts, downloaded audio or timing metadata.
 
+The bridge uses SillyTavern's existing `node-fetch` dependency for upstream streams. This avoids the [Undici paused-parser crash](https://github.com/nodejs/undici/pull/5474) present in some Node versions when a connection closes under backpressure. Invalid, aborted and completed upstream bodies are closed explicitly. Restart SillyTavern after updating the bridge to activate the transport change; no system-wide Node change is required.
+
 The same bridge also creates local starter folders for unknown speakers. That feature needs no Fish key; generated `voiceId` is blank until you assign one. Restart SillyTavern after updating to version 2.5 so its new character-folder endpoint is loaded.
 
 After installing VN+ as a global extension, run this command from the extension directory:
