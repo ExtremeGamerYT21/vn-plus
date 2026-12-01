@@ -1,6 +1,7 @@
 import { speechSegments, chapterRequests, speechSettings, interleavedChapters, SAMPLE_RATE } from '../core/speech-segments.js';
 import { collectFishStream } from '../core/fish-stream.js';
-import { alignChapter, applyMargins, approveCut } from '../core/speech-alignment.js';
+import { chapterTimeout } from '../core/speech-timeout.js';
+import { alignChapter, applyMargins, approveCut, confidenceWarnings } from '../core/speech-alignment.js';
 import { decodeChapter, joinPCM, wavBytes } from '../core/speech-pcm.js';
 import { finishClip, noiseProfile } from '../core/speech-processing.js';
 import { youngifyClip } from './praat-voice.js';
@@ -80,7 +81,7 @@ export class SpeechEngine {
             this.autoAttempts.add(key);
             if (this.autoAttempts.size > 32) this.autoAttempts.delete(this.autoAttempts.values().next().value);
             // One attempt per finalized response/configuration. Failures require an explicit retry.
-            void this.generate({ retryEffects: false }).catch(error => { this.notify(error.message); if (this.pending) { this.stop('failed'); this.onEnded?.(); } });
+            void this.generate({ retryEffects: false, retryReviewed: false }).catch(error => { this.notify(error.message); if (this.pending) { this.stop('failed'); this.onEnded?.(); } });
         } catch (error) { this.notify(error.message); }
     }
     lineStatus(beat, next = false) {
@@ -117,13 +118,14 @@ export class SpeechEngine {
         const count = job.chapters.reduce((sum, chapter) => sum + [...(chapter.processed?.results.values() || [])].filter(result => result.youngifyError).length, 0);
         return count ? ` ${count} Praat adjustment(s) unavailable; using those characters' unmodified voices. See Voices for details.` : '';
     }
-    async generate({ retryEffects = true } = {}) {
+    async generate({ retryEffects = true, retryReviewed = true } = {}) {
         if (!this.settings.tts.enabled) throw new Error('Enable Fish Audio voices first.');
         if (this.running) return this.running;
         const plan = this.plan(), key = this.key(plan), settings = speechSettings(this.settings.tts);
         let job = this.cache.get(key);
         if (!job) { job = { key, sourceId: this.prepared.sourceId, plan, chapters: [], status: 'ready' }; this.cache.set(key, job); this.trimCache(job); }
         this.job = job;
+        if (retryReviewed) job.chapters = job.chapters.filter(chapter => !chapter.clips.some(clip => clip.review));
         if (job.chapters.length === plan.length) {
             if (retryEffects) for (const chapter of job.chapters) {
                 if ([...(chapter.processed?.results.values() || [])].some(result => result.youngifyError)) chapter.processed = null;
@@ -162,7 +164,7 @@ export class SpeechEngine {
                                 if (abort.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
                                 try {
                                     response = await this.endpoint('synthesize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal,
-                                        body: JSON.stringify({ model: settings.model, timeout: settings.timeout, body: plan[index].body }) });
+                                        body: JSON.stringify({ model: settings.model, timeout: chapterTimeout(settings, plan[index]), body: plan[index].body }) });
                                     break;
                                 } catch (error) {
                                     if (error.status !== 429 || attempt >= 2) throw error;
@@ -178,7 +180,7 @@ export class SpeechEngine {
                             if ((samples + original.length) / SAMPLE_RATE > 600) throw new Error('Recording exceeds the ten-minute local safeguard. Completed chapters remain available.');
                             const words = stream.words.map(word => ({ ...word, chunk: `${index}:${word.chunk}` }));
                             const chapter = { index, kind: plan[index].kind, language: plan[index].language, original, words, offsetSamples: null, duration: original.length / SAMPLE_RATE, noise: null,
-                                clips: alignChapter(plan[index].lines, words, original.length / SAMPLE_RATE, settings), processed: null };
+                                clips: confidenceWarnings(alignChapter(plan[index].lines, words, original.length / SAMPLE_RATE, settings), words), processed: null };
                             job.chapters.push(chapter); job.chapters.sort((a, b) => a.index - b.index);
                             let offset = 0, contiguous = !interleavedChapters(plan);
                             job.chapters.forEach((value, position) => { contiguous &&= value.index === position; value.offsetSamples = contiguous ? offset : null; offset += value.original.length; });

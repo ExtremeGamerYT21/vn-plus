@@ -93,7 +93,7 @@ export class SpeechPanel {
         const engine = this.engine; this.status.textContent = engine.status;
         this.generateButton.disabled = !!engine.running || !!this.generateButton.dataset.busy;
         this.effectsButton.disabled = !!engine.running || !!this.effectsButton.dataset.busy;
-        this.generateButton.textContent = engine.job?.chapters.length && engine.job.chapters.length < engine.job.plan.length ? 'Generate remaining chapters' : 'Generate selected dialogue';
+        this.generateButton.textContent = engine.job?.chapters.some(chapter => chapter.clips.some(clip => clip.review)) ? 'Regenerate flagged chapters' : engine.job?.chapters.length && engine.job.chapters.length < engine.job.plan.length ? 'Generate remaining chapters' : 'Generate selected dialogue';
         for (const [key, { input, type }] of this.fields) { if (type === 'volume') syncVolumeSlider(input, engine.settings.tts[key]); else if (type === 'checkbox') input.checked = !!engine.settings.tts[key]; else input.value = engine.settings.tts[key]; }
         const effectStates = engine.prepared?.segments.map(line => engine.voiceEffectStatus(line.id));
         const signature = JSON.stringify([engine.prepared?.signature, engine.prepared?.segments.map(line => line.youngify), effectStates, [...engine.excluded]]);
@@ -138,6 +138,7 @@ export class SpeechPanel {
             for (const clip of chapter.clips) {
                 const row = element('div', '', 'vn-speech-clip'); row.append(element('p', `${clip.line.name}: ${clip.line.text}`));
                 row.append(element('p', clip.review ? `Review required: ${clip.reasons.join('; ')}` : clip.approved ? 'Manual cut approved' : `Ready · ${(clip.coverage * 100).toFixed(0)}% text coverage`, clip.review ? 'vn-speech-review' : 'vn-hint'));
+                for (const warning of clip.warnings || []) row.append(element('p', warning, 'vn-hint'));
                 const start = this.timeInput(row, 'Clip start', clip.start), end = this.timeInput(row, 'Clip end', clip.end);
                 row.append(this.button('Approve cut', () => { if (!start.value.trim() || !end.value.trim()) throw new Error('Enter both clip boundaries before approving.'); engine.reviewCut(chapter.index, clip.id, Number(start.value), Number(end.value)); }));
                 for (const processed of [false, true]) {

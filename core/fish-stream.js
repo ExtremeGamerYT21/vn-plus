@@ -46,6 +46,10 @@ export async function collectFishStream(body, signal) {
     const words = [...alignments].sort(([a], [b]) => a - b).flatMap(([seq, snapshot]) => snapshot.segments.map(word => ({
         text: typeof word.text === 'string' ? word.text : '', start: Number(word.start) + snapshot.offset,
         end: Number(word.end) + snapshot.offset, chunk: seq,
+        ...(Number.isFinite(Number(word.score)) ? { score: Number(word.score) } : {}),
+        ...(Number.isInteger(word.sample_start) ? { sampleStart: word.sample_start } : {}),
+        ...(Number.isInteger(word.sample_end) ? { sampleEnd: word.sample_end } : {}),
+        ...(word.stumble ? { stumble: true } : {}),
     })));
     return { data, words };
 }

@@ -67,6 +67,19 @@ export function applyMargins(clips, words, duration, { lead = .2, tail = .2 } = 
     }
     return result;
 }
+/** Low acoustic confidence is advisory; unusable placeholder timings still require review. */
+export function confidenceWarnings(clips, words = []) {
+    return clips.map(clip => {
+        const timed = words.filter(word => Number.isFinite(word.start) && Number.isFinite(word.end)
+            && word.end > clip.start && word.start < clip.end);
+        const low = timed.filter(word => word.stumble && Number.isFinite(word.score));
+        if (!low.length) return clip;
+        const invalid = timed.length >= 3 && timed.every(word => word.score === 0 && word.stumble);
+        return { ...clip, stumbles: low,
+            warnings: [...(clip.warnings || []), `${low.length} low-confidence word(s): ${low.slice(0, 5).map(word => `${word.text} (${Math.round(word.score * 100)}%)`).join(', ')}. Audio remains playable when timing is valid.`],
+            ...(invalid ? { review: true, reasons: [...clip.reasons, 'Incomplete audio: alignment contains only placeholder times'] } : {}) };
+    });
+}
 export function approveCut(clips, id, start, end, duration) {
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > duration) throw new Error('Choose valid start/end times inside this chapter.');
     const index = clips.findIndex(clip => clip.id === id); if (index < 0) throw new Error('Dialogue segment no longer exists.');

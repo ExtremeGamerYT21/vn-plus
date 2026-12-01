@@ -225,6 +225,8 @@ Prepared clips play on their corresponding VN dialogue beats when that option is
 
 ## Optional finishing
 
+Low per-word acoustic confidence appears as a warning and does not mute otherwise valid clips. Missing, ambiguous, overlapping or placeholder word times still require review. **Regenerate flagged chapters** retries those chapters while retaining ready recordings; automatic preparation does not repeatedly retry them.
+
 Finishing runs in a worker and always starts from preserved original PCM. It keeps sample count and timing unchanged. Changing margins, manual cuts, noise intervals or processing settings invalidates processed output.
 
 - Speech RMS matching targets −20 dBFS by default, adjustable from −30 to −12. Gain is limited to ±24 dB; effectively silent clips are not boosted. Whispered lines receive the same volume matching as other dialogue.
