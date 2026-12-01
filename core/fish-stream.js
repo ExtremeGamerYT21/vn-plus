@@ -1,8 +1,10 @@
 /** SSE parser accepting arbitrary UTF-8, CRLF, comment and JSON fragmentation. */
 export async function* sseEvents(body, signal) {
-    const reader = body.getReader(), decoder = new TextDecoder(); let buffer = '', data = [], event = '';
+    const reader = body.getReader(), decoder = new TextDecoder(); let buffer = '', data = [], event = '', eventSize = 0;
     const line = value => {
-        if (!value) { const result = data.length ? { event, data: data.join('\n') } : null; data = []; event = ''; return result; }
+        if (!value) { const result = data.length ? { event, data: data.join('\n') } : null; data = []; event = ''; eventSize = 0; return result; }
+        eventSize += value.length;
+        if (eventSize > 12 * 1024 * 1024) throw new Error('Fish stream event exceeds the local size limit.');
         if (value.startsWith(':')) return null;
         const colon = value.indexOf(':'), field = colon < 0 ? value : value.slice(0, colon);
         let content = colon < 0 ? '' : value.slice(colon + 1); if (content.startsWith(' ')) content = content.slice(1);
@@ -14,12 +16,12 @@ export async function* sseEvents(body, signal) {
         while (!done) {
             if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
             const part = await reader.read(); done = part.done; buffer += decoder.decode(part.value, { stream: !done });
-            if (buffer.length > 12 * 1024 * 1024) throw new Error('Fish stream event exceeds the local size limit.');
             let match;
             while ((match = /\r\n|\r|\n/.exec(buffer))) {
                 if (!done && match[0] === '\r' && match.index === buffer.length - 1) break;
                 const item = line(buffer.slice(0, match.index)); buffer = buffer.slice(match.index + match[0].length); if (item) yield item;
             }
+            if (eventSize + buffer.length > 12 * 1024 * 1024) throw new Error('Fish stream event exceeds the local size limit.');
         }
         if (buffer) { const item = line(buffer); if (item) yield item; }
         const final = line(''); if (final) yield final;
